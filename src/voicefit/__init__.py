@@ -1,5 +1,6 @@
 """Fit text to a measured style profile."""
 
+from voicefit.corpus import CorpusAudit, CorpusMember, audit_corpus
 from voicefit.distance import (
     AXES,
     DEFAULT_TOLERANCE,
@@ -52,6 +53,8 @@ __all__ = [
     "AXES",
     "AxisDeviation",
     "AxisSpec",
+    "CorpusAudit",
+    "CorpusMember",
     "DEFAULT_CAPACITY",
     "DEFAULT_ENDING_WORDS",
     "DEFAULT_HEDGES",
@@ -75,6 +78,7 @@ __all__ = [
     "SpanReport",
     "StyleProfile",
     "__version__",
+    "audit_corpus",
     "build_instruction",
     "build_profile",
     "compare_profiles",
