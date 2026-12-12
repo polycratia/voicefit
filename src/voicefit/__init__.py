@@ -1,5 +1,6 @@
 """Fit text to a measured style profile."""
 
+from voicefit.batch import BatchMember, BatchRewrite, rewrite_many
 from voicefit.corpus import CorpusAudit, CorpusMember, audit_corpus
 from voicefit.distance import (
     AXES,
@@ -53,6 +54,8 @@ __all__ = [
     "AXES",
     "AxisDeviation",
     "AxisSpec",
+    "BatchMember",
+    "BatchRewrite",
     "CorpusAudit",
     "CorpusMember",
     "DEFAULT_CAPACITY",
@@ -87,6 +90,7 @@ __all__ = [
     "extract_spans",
     "profile_key",
     "rewrite",
+    "rewrite_many",
     "split_paragraphs",
     "split_sentences",
     "tokenize_words",

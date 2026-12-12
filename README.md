@@ -90,7 +90,8 @@ of the outcomes.
 ## Status
 
 Pre-alpha: profiling, distance reporting, protected spans, the rewrite loop,
-output memory and the command line work. The public API is not stable.
+output memory, batch rewriting and the command line work. The public API is not
+stable.
 
 ## Requirements
 
@@ -262,6 +263,42 @@ does, and only an accepted output is remembered. Drive the model yourself and
 `build_instruction(..., avoid=memory.overused(key))` do the same work in the
 open. `OutputMemory.to_json()` and `OutputMemory.from_json()` round trip the
 whole window, so a voice keeps its history between runs.
+
+## A run of texts
+
+```python
+from voicefit import rewrite_many
+
+batch = rewrite_many(
+    [changelog, release_note, upgrade_note],
+    profile,
+    model,
+    labels=["changelog", "release", "upgrade"],
+    key="handbook",
+)
+
+print(batch.accepted, batch.accepted_count)
+print(batch.report())
+for member in batch.refused:
+    print(member.label, member.failures)
+```
+
+One call of `rewrite` knows nothing about the call before it. Three texts can
+each pass every check on their own and still arrive as one template, because
+each of them was judged against an empty history. `rewrite_many` runs the loop
+over the texts in the order they are given, through a single window: an
+accepted output is remembered before the next text is rewritten, so the shapes
+already used are named in the next instruction as shapes to avoid and refused
+if they come back.
+
+Pass a `memory` to carry a window that already exists, or leave it out and the
+run gets a fresh one. Either way `BatchRewrite.memory` is the window the run
+ended with, so `OutputMemory.to_json()` stores it for the next run.
+`batch.texts` is what a caller should use text by text, the rewrite where it
+passed and the original where it did not, `batch.refused` names the texts that
+did not pass together with their failures, and every text keeps the
+`RewriteResult` that judged it. `labels` names the texts in the report and
+defaults to their position; `key` and `constraints` are read as in `rewrite`.
 
 ## Command line
 
