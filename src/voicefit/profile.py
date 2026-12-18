@@ -2,7 +2,9 @@
 
 A profile is a handful of numbers that serialise to JSON and can later be
 compared against a rewrite: sentence length and its spread, hedging, the share
-of questions, punctuation habits and paragraph shape.
+of questions, punctuation habits and paragraph shape. It also records the hedge
+list it was measured with, so hedging is never compared under two definitions
+of a hedge.
 """
 
 from __future__ import annotations
@@ -11,15 +13,18 @@ import json
 import math
 import re
 import statistics
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 __all__ = [
     "DEFAULT_HEDGES",
+    "DEFAULT_HEDGE_LIST",
     "SCHEMA_VERSION",
     "StyleProfile",
     "build_profile",
+    "normalize_hedges",
+    "resolve_hedges",
     "split_paragraphs",
     "split_sentences",
     "tokenize_words",
@@ -80,6 +85,8 @@ DEFAULT_HEDGES: frozenset[str] = frozenset(
         "we think",
     }
 )
+
+DEFAULT_HEDGE_LIST: tuple[str, ...] = tuple(sorted(DEFAULT_HEDGES))
 
 _ABBREVIATIONS = frozenset(
     {
@@ -159,6 +166,20 @@ def tokenize_words(text: str) -> list[str]:
     return _WORD.findall(text)
 
 
+def normalize_hedges(hedges: Iterable[str] | None = None) -> tuple[str, ...]:
+    """Read a hedge list the way a profile stores it: lowercase, unique, sorted.
+
+    ``None`` stands for the default list, so an optional argument can be handed
+    through untouched.
+    """
+    if hedges is None:
+        return DEFAULT_HEDGE_LIST
+    if isinstance(hedges, str):
+        raise TypeError("hedges expects an iterable of phrases, not a single string")
+    phrases = {" ".join(str(phrase).lower().split()) for phrase in hedges}
+    return tuple(sorted(phrase for phrase in phrases if phrase))
+
+
 def _is_abbreviation(chunk: str) -> bool:
     match = _TRAILING_WORD.search(chunk)
     if match is None:
@@ -194,6 +215,12 @@ def _count_hedges(
     return hits
 
 
+def _listed(phrases: Sequence[str], limit: int = 3) -> str:
+    shown = ", ".join(f'"{phrase}"' for phrase in phrases[:limit])
+    rest = len(phrases) - limit
+    return f"{shown} and {rest} more" if rest > 0 else shown
+
+
 def _round(value: float) -> float:
     return round(float(value), 6)
 
@@ -204,7 +231,8 @@ class StyleProfile:
 
     Lengths are counted in word tokens; shares are fractions of the sentence
     count; ``hedge_rate`` is hedge markers per word; punctuation is counted per
-    1000 words.
+    1000 words. ``hedges`` is the hedge list the two hedging axes were measured
+    with, so a later comparison reads it instead of guessing.
     """
 
     text_count: int
@@ -222,6 +250,7 @@ class StyleProfile:
     punctuation_per_1000_words: dict[str, float]
     sentences_per_paragraph_mean: float
     words_per_paragraph_mean: float
+    hedges: tuple[str, ...] = DEFAULT_HEDGE_LIST
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -238,6 +267,7 @@ class StyleProfile:
             "exclamation_share": self.exclamation_share,
             "hedge_rate": self.hedge_rate,
             "hedge_sentence_share": self.hedge_sentence_share,
+            "hedges": list(self.hedges),
             "punctuation_per_1000_words": dict(self.punctuation_per_1000_words),
             "sentences_per_paragraph_mean": self.sentences_per_paragraph_mean,
             "words_per_paragraph_mean": self.words_per_paragraph_mean,
@@ -264,6 +294,7 @@ class StyleProfile:
             exclamation_share=float(data["exclamation_share"]),
             hedge_rate=float(data["hedge_rate"]),
             hedge_sentence_share=float(data["hedge_sentence_share"]),
+            hedges=normalize_hedges(data.get("hedges")),
             punctuation_per_1000_words={
                 str(name): float(rate)
                 for name, rate in data["punctuation_per_1000_words"].items()
@@ -277,18 +308,49 @@ class StyleProfile:
         return cls.from_dict(json.loads(payload))
 
 
+def resolve_hedges(
+    profile: StyleProfile, hedges: Iterable[str] | None = None
+) -> tuple[str, ...]:
+    """Return the hedge list to measure with, defaulting to the profile's own.
+
+    Passing the list the profile was built with is allowed. Another list raises
+    ``ValueError`` naming the phrases that differ, so hedging is never measured
+    under one definition and compared against another.
+    """
+    if hedges is None:
+        return profile.hedges
+    given = normalize_hedges(hedges)
+    if given == profile.hedges:
+        return given
+
+    carried = set(profile.hedges)
+    details: list[str] = []
+    extra = [phrase for phrase in given if phrase not in carried]
+    missing = [phrase for phrase in profile.hedges if phrase not in set(given)]
+    if extra:
+        details.append(f"not in the profile: {_listed(extra)}")
+    if missing:
+        details.append(f"missing from the given list: {_listed(missing)}")
+    raise ValueError(
+        f"hedge lists differ ({'; '.join(details)}); measure with the hedge list"
+        " the profile carries, or build the profile with this one"
+    )
+
+
 def build_profile(
     texts: Iterable[str], *, hedges: Iterable[str] | None = None
 ) -> StyleProfile:
     """Compute a style profile from an author's texts.
 
-    Raises ``ValueError`` when the corpus yields no sentences or no words, so a
-    caller never receives a profile built from nothing.
+    The hedge list is recorded on the profile, so a later comparison reads it
+    from there. Raises ``ValueError`` when the corpus yields no sentences or no
+    words, so a caller never receives a profile built from nothing.
     """
     if isinstance(texts, str):
         raise TypeError("build_profile expects an iterable of texts, not a single string")
 
-    hedge_ngrams = _hedge_ngrams(DEFAULT_HEDGES if hedges is None else hedges)
+    hedge_list = normalize_hedges(hedges)
+    hedge_ngrams = _hedge_ngrams(hedge_list)
     max_hedge_length = max((len(ngram) for ngram in hedge_ngrams), default=1)
 
     corpus = list(texts)
@@ -347,4 +409,5 @@ def build_profile(
         punctuation_per_1000_words=punctuation,
         sentences_per_paragraph_mean=_round(sentence_count / paragraph_count),
         words_per_paragraph_mean=_round(word_count / paragraph_count),
+        hedges=hedge_list,
     )

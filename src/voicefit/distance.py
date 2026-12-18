@@ -12,6 +12,9 @@ profile (sentence length uses its own standard deviation), a relative fraction
 of the target, and an absolute floor. The floors keep near-zero targets from
 turning a rounding difference into a huge deviation. Callers who know better
 can pass their own scales.
+
+Hedging is measured with the hedge list the profile recorded, so the hedging
+axes always compare one definition of a hedge.
 """
 
 from __future__ import annotations
@@ -21,7 +24,12 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from voicefit.profile import SCHEMA_VERSION, StyleProfile, build_profile
+from voicefit.profile import (
+    SCHEMA_VERSION,
+    StyleProfile,
+    build_profile,
+    resolve_hedges,
+)
 
 __all__ = [
     "AXES",
@@ -224,10 +232,13 @@ def compare_profiles(
     ``tolerance`` is read in standardised units: an axis is flagged once its
     deviation exceeds it. ``scales`` replaces the scale of named axes, and an
     unknown axis name or a non-positive scale is an error rather than a
-    silently ignored argument.
+    silently ignored argument. Both profiles have to carry the same hedge list,
+    otherwise the hedging axes would compare two definitions of a hedge, so a
+    mismatch raises ``ValueError`` naming the phrases that differ.
     """
     if tolerance < 0:
         raise ValueError("tolerance must not be negative")
+    resolve_hedges(profile, sample.hedges)
 
     overrides = {str(name): float(scale) for name, scale in (scales or {}).items()}
     axes: list[AxisDeviation] = []
@@ -270,10 +281,11 @@ def compare_texts(
 ) -> ProfileDistance:
     """Measure a corpus and report its distance from ``profile``.
 
-    Pass the same ``hedges`` list the profile was built with, otherwise the
-    hedging axes compare two different definitions of a hedge.
+    ``hedges`` defaults to the list the profile recorded. Another list is
+    refused with the phrases that differ, because the hedging axes would
+    otherwise compare two definitions of a hedge.
     """
-    sample = build_profile(texts, hedges=hedges)
+    sample = build_profile(texts, hedges=resolve_hedges(profile, hedges))
     return compare_profiles(sample, profile, tolerance=tolerance, scales=scales)
 
 
